@@ -1,13 +1,12 @@
-name: Run tests
+name: CI
 on:
-  workflow_call:
-    secrets:
-      BROWSERSTACK_USERNAME:
-        required: true
-      BROWSERSTACK_ACCESS_KEY:
-        required: true
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
 jobs:
-  run-tests:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -15,8 +14,9 @@ jobs:
         with:
           node-version: '24.x'
       - run: npm ci
-      - run: npm run build-lib
-      - run: npm run build-tests
+      - run: npm run build
+      - run: npm run lint
+      - run: npm run size
       - run: npm run test
         env:
           BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}

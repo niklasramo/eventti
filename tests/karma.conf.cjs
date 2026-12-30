@@ -6,6 +6,9 @@ module.exports = function (config) {
       project: 'Eventti',
       name: 'Eventti test',
       video: false,
+      // Give the tunnel and its browsers the same id so parallel CI runs stay isolated.
+      localIdentifier: process.env.GITHUB_RUN_ID,
+      'browserstack.localIdentifier': process.env.GITHUB_RUN_ID,
       username: process.env.BROWSERSTACK_USERNAME,
       accessKey: process.env.BROWSERSTACK_ACCESS_KEY,
     },
