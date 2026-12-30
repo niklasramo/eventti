@@ -1,5 +1,5 @@
 import { assert } from 'chai';
-import { Emitter, EmitterDedupe } from 'eventti';
+import { Emitter, EmitterDedupe, type EventListenerId } from 'eventti';
 
 describe('event name', () => {
   it(`should be allowed to be a string, number or symbol`, () => {
@@ -429,5 +429,92 @@ describe('emitter.listenerCount()', () => {
 
       assert.equal(emitter.listenerCount(), 6);
     });
+  });
+});
+
+describe('changes during emission', () => {
+  for (const dedupe of ['add', 'update', 'ignore', 'throw'] as const) {
+    it(`keeps the correct listener when replacing a pending once listener with ${dedupe}`, () => {
+      const emitter = new Emitter({ dedupe });
+      const calls: string[] = [];
+      const replace = () => emitter.on('event', () => calls.push('new'), 'shared');
+
+      emitter.once('event', () => {
+        if (dedupe === 'throw') assert.throws(replace);
+        else replace();
+      });
+      emitter.once('event', () => calls.push('original'), 'shared');
+      emitter.on('event', () => calls.push('last'));
+
+      emitter.emit('event');
+      assert.deepEqual(calls, ['original', 'last']);
+      calls.length = 0;
+      emitter.emit('event');
+      if (dedupe === 'add') assert.deepEqual(calls, ['last', 'new']);
+      else if (dedupe === 'update') assert.deepEqual(calls, ['new', 'last']);
+      else assert.deepEqual(calls, ['last']);
+    });
+  }
+
+  it('keeps a new one-off listener after removing its predecessor and reusing the id', () => {
+    const emitter = new Emitter();
+    const calls: string[] = [];
+    emitter.once('event', () => {
+      emitter.off('event');
+      emitter.once('event', () => calls.push('new'), null);
+    });
+    emitter.once('event', () => calls.push('original'), null);
+    emitter.emit('event');
+    emitter.emit('event');
+    emitter.emit('event');
+    assert.deepEqual(calls, ['original', 'new']);
+    assert.equal(emitter.listenerCount(), 0);
+  });
+
+  it('keeps the same callback when it is registered again under the same id', () => {
+    const emitter = new Emitter({ dedupe: 'throw', getId: (listener) => listener });
+    let count = 0;
+    const fn = () => ++count;
+
+    emitter.once('event', () => {
+      emitter.off('event', fn);
+      emitter.on('event', fn);
+    });
+    emitter.once('event', fn);
+    emitter.emit('event');
+    assert.equal(count, 1);
+    emitter.emit('event');
+    assert.equal(count, 2);
+  });
+
+  it('removes a one-off listener before calling it even if it throws', () => {
+    const emitter = new Emitter();
+    const error = new Error('test');
+    emitter.once('event', () => {
+      assert.equal(emitter.listenerCount('event'), 0);
+      throw error;
+    });
+    assert.throws(() => emitter.emit('event'), error);
+    emitter.emit('event');
+  });
+
+  it('respects on and off overrides when removing a one-off listener', () => {
+    let removals = 0;
+    class CustomEmitter extends Emitter<{ event: () => void }> {
+      override on(name: 'event', listener: () => void, id?: EventListenerId) {
+        return super.on(name, () => listener(), id);
+      }
+
+      override off(name?: 'event', id?: EventListenerId) {
+        ++removals;
+        super.off(name, id);
+      }
+    }
+
+    const emitter = new CustomEmitter();
+    emitter.once('event', () => {}, 1);
+    emitter.emit('event');
+    assert.equal(emitter.listenerCount(), 0);
+    assert.equal(removals, 1);
   });
 });

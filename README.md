@@ -525,7 +525,7 @@ emitter.emit('test');
 
 ### emitter.once()
 
-Add a one-off listener to an event. The registration is removed before the callback runs, so a nested emission cannot run it a second time.
+Add a one-off listener to an event. The registration is removed before the callback runs, so a nested emission cannot run it a second time. If an earlier listener reuses its id, the queued callback still runs once and leaves the replacement registered.
 
 **Syntax**
 

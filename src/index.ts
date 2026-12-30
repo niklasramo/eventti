@@ -101,19 +101,25 @@ export class Emitter<T extends Events> {
     listener: T[EventName],
     listenerId?: EventListenerId,
   ): EventListenerId {
-    let isCalled = 0;
     if (listenerId === undefined) listenerId = this.getId(listener);
-    return this.on(
-      eventName,
-      ((...args) => {
-        if (!isCalled) {
-          isCalled = 1;
-          this.off(eventName, listenerId);
-          listener(...args);
-        }
-      }) as T[EventName],
-      listenerId,
-    );
+
+    let wrapper: EventListener | undefined = (...args) => {
+      if (!wrapper) return;
+
+      // An earlier listener may have reused this id.
+      const isCurrent = this._events.get(eventName)?.m.get(listenerId) === wrapper;
+      wrapper = undefined;
+      if (isCurrent) this.off(eventName, listenerId);
+      listener(...args);
+    };
+
+    const id = this.on(eventName, wrapper as T[EventName], listenerId);
+
+    // A subclass can wrap the callback before passing it to super.on().
+    if (this.on !== Emitter.prototype.on) {
+      wrapper = this._events.get(eventName)?.m.get(listenerId);
+    }
+    return id;
   }
 
   off<EventName extends keyof T>(eventName?: EventName, listenerId?: EventListenerId): void {
