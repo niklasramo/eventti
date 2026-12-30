@@ -419,7 +419,8 @@ The `Emitter` constructor accepts an optional [`EmitterOptions`](#emitteroptions
   - Accepts: [`EmitterDedupe`](#emitterdedupe).
   - Optional, defaults to `"add"` if omitted.
 - **getId**
-  - A function which is used to get the listener id for a listener callback. By default Eventti uses `Symbol()` to create unique ids, but you can provide your own function if you want to use something else. Receives the original listener callback as its only argument. It must return a value other than `undefined`.
+  - When you omit the listener id, `on()` and `once()` call `getId` with the original listener as its only argument. It must return a value other than `undefined`.
+  - `getId` can keep its own state, such as a counter. Registration is still in progress, so avoid adding or removing listeners, emitting events, or changing settings on the same emitter from inside `getId`.
   - Accepts: `(listener: EventListener) => EventListenerId`.
   - Optional, defaults to `() => Symbol()` if omitted.
 
@@ -444,14 +445,9 @@ const emitterB = new Emitter<Events>({
   getId: () => ++_id,
 });
 
-// You can read and modify the `dedupe` setting
-// freely. It's okay to change its value whenever
-// you want.
+// You can change both settings between registrations.
 emitterB.dedupe; // -> "throw"
 emitterB.dedupe = EmitterDedupe.IGNORE;
-
-// You can read and modify the `getId` setting freely.
-// It's okay to change its value whenever you want.
 emitterB.getId = () => Symbol();
 ```
 
