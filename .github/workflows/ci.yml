@@ -17,7 +17,10 @@ jobs:
       - run: npm run build
       - run: npm run lint
       - run: npm run size
-      - run: npm run test
-        env:
-          BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
-          BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
+      - run: npm run test-types
+      - run: npm pack --dry-run
+  run-tests:
+    uses: ./.github/workflows/run-tests.yml
+    secrets:
+      BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
+      BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
