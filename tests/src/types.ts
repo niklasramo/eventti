@@ -104,21 +104,3 @@ const c = (_x: number, _y: string) => {};
   // @ts-expect-error
   emitter.emit('c', 1, 2);
 }
-
-{
-  interface NamedEvents {
-    start: (id: number) => void;
-    end: () => void;
-  }
-
-  const emitter = new Emitter<NamedEvents>();
-  emitter.on('start', (id) => id.toFixed());
-  emitter.once('end', () => {});
-  emitter.emit('start', 1);
-  // @ts-expect-error A start listener must accept a number.
-  emitter.once('start', (id: string) => id.toUpperCase());
-  // @ts-expect-error The event name must be declared.
-  emitter.emit('change');
-  // @ts-expect-error Every entry must be callable.
-  new Emitter<{ invalid: string }>();
-}

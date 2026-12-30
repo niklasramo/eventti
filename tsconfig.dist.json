@@ -3,5 +3,6 @@
   "compilerOptions": {
     "types": []
   },
-  "include": ["dist/index.d.ts", "dist/index.d.cts"]
+  "files": ["dist/index.d.ts", "dist/index.d.cts"],
+  "include": []
 }

@@ -72,11 +72,13 @@ Finally, I hope this is the last event emitter I'll ever need to write 🤞.
 
 Regarding performance, Eventti is fine-tuned to be as fast as possible _with the feature set it provides_.
 
-Eventti stores each event's listeners in a `Map` keyed by id. Adding a listener involves more work than a simple array push, but removing a listener by id takes no linear search.
+Listeners and their ids are stored in a `Map<id, listener>` instead of an array (the common convention), due to which Eventti loses a bit in performance when it comes to adding listeners. It's hard to beat a simple `array.push()`.
 
-The first emission builds an array of listeners in registration order. Subsequent emissions reuse the array. Adding a new id appends to the cached array. Removing or replacing a listener invalidates the cache for the next emission. An event with no listeners left is removed entirely.
+However, emitting speed is on par with the fastest of emitters due to an optimization Eventti applies: the listeners are cached in an array, which is invalidated any time a listener is removed or replaced. This way we don't have to _always_ clone the listeners on emit, most of the time we can go straight to looping the cached array.
 
-To run the [benchmarks](./benchmarks/) locally, run `npm run setup-clean`, `npm run build-lib` and `npm run bench`. To run just the one-off listener suite, use `npm run test --prefix benchmarks -- 4`.
+Where things get interesting is when we start removing listeners. While most emitters need to loop an array of listeners to find the matching listener(s), Eventti can just delete the listener from the `Map` by the listener id. This is a huge performance boost when you have a lot of listeners.
+
+In practice, Eventti and most other emitters are so fast that you don't need to worry about performance. But if you're interested in the numbers, we have some [benchmarks](./benchmarks/), which you can run with `npm run bench` after `npm run setup-clean` and `npm run build-lib`.
 
 ## Getting started
 
@@ -196,7 +198,7 @@ emitter.emit('a');
 
 ### dedupe: "ignore"
 
-When `dedupe` is set to "ignore", a duplicate id keeps the existing listener. The registration returns the existing id.
+When `dedupe` is set to "ignore" the new listener is simply ignored.
 
 ```ts
 import { Emitter, EmitterDedupe } from 'eventti';
@@ -214,7 +216,7 @@ emitter.emit('a');
 
 ### dedupe: "throw"
 
-When `dedupe` is set to "throw", registering a duplicate id throws an error and leaves the existing listener in place.
+When `dedupe` is set to "throw" an error is thrown.
 
 ```ts
 import { Emitter, EmitterDedupe } from 'eventti';
@@ -286,7 +288,7 @@ const unsubscribe = subscribe((text) => console.log(text));
 unsubscribe();
 ```
 
-### Coalescing scheduled callbacks
+### Scheduled callback with deduplication (coalescing)
 
 When scheduling work to happen later, you can use a stable listener id with `once()` to ensure only **one** callback is registered, regardless of how many times the function is called before the flush.
 
@@ -478,7 +480,7 @@ emitter.on( eventName, listener, [ listenerId ] )
 
 **Returns**
 
-The supplied or generated [listener id](#eventlistenerid). Pass it to `off()` to remove the current registration for this event and id. Reusing the id can change which listener it identifies.
+The supplied or generated [listener id](#eventlistenerid). Passing it to `off()` removes the current listener for this event and id.
 
 **Examples**
 
@@ -523,7 +525,7 @@ emitter.emit('test');
 
 ### emitter.once()
 
-Add a one-off listener to an event. The registration is removed before the callback runs, so a nested emission cannot run it a second time. If an earlier listener reuses its id, the queued callback still runs once and leaves the replacement registered.
+Add a one-off listener to an event. The registration is removed before the callback runs, so a nested emission cannot run it a second time.
 
 **Syntax**
 
@@ -546,7 +548,7 @@ emitter.once( eventName, listener, [ listenerId ] )
 
 **Returns**
 
-The supplied or generated [listener id](#eventlistenerid). Pass it to `off()` to remove the current registration for this event and id. Reusing the id can change which listener it identifies.
+The supplied or generated [listener id](#eventlistenerid). Passing it to `off()` removes the current listener for this event and id.
 
 **Examples**
 
@@ -689,7 +691,7 @@ emitter.listenerCount(); // 6
 
 ### Types
 
-The type argument to `Emitter` can be a type alias or an interface mapping event names to listener signatures. It defaults to `Events`.
+Here's a list of all the types that you can import from `eventti`.
 
 ```ts
 import type {
@@ -717,7 +719,7 @@ type EventListener = (...data: any) => any;
 #### Events
 
 ```ts
-type Events = Record<EventName, EventListener>;
+type Events = Record<string | number | symbol, EventListener>;
 ```
 
 #### EventListenerId
