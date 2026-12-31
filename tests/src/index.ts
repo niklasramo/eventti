@@ -29,7 +29,9 @@ describe('listener id', () => {
       'foo',
       0,
       1,
+      1n,
       -1,
+      NaN,
       Infinity,
       -Infinity,
       Symbol(),
@@ -71,6 +73,20 @@ describe('listener id', () => {
 });
 
 describe('constructor options', () => {
+  it('uses the current getId and dedupe settings for each registration', () => {
+    const emitter = new Emitter({ dedupe: 'throw' });
+    const calls: string[] = [];
+    emitter.once('event', () => calls.push('old'), 0);
+    emitter.once('event', () => calls.push('last'));
+
+    emitter.getId = () => 0;
+    emitter.dedupe = EmitterDedupe.UPDATE;
+    emitter.once('event', () => calls.push('new'));
+    emitter.emit('event');
+    emitter.emit('event');
+    assert.deepEqual(calls, ['new', 'last']);
+  });
+
   describe('getId', () => {
     it(`should default to creating a new Symbol if omitted`, () => {
       const emitter = new Emitter();
@@ -81,15 +97,16 @@ describe('constructor options', () => {
       assert.notEqual(idA, idB);
     });
 
-    it(`should be a function that generates a new listener id`, () => {
+    it('generates one id per registration unless an id is supplied', () => {
       let id = 0;
       const emitter = new Emitter({ getId: () => ++id });
+      const listener = () => {};
 
-      const idA = emitter.on('test', () => {});
-      assert.equal(idA, id);
-
-      const idB = emitter.once('test', () => {});
-      assert.equal(idB, id);
+      assert.equal(emitter.on('test', listener), 1);
+      assert.equal(emitter.once('test', listener), 2);
+      emitter.on('test', listener, 0);
+      emitter.once('test', listener, null);
+      assert.equal(id, 2);
     });
 
     it('should register the listener even if getId clears the emitter', () => {
@@ -138,6 +155,10 @@ describe('constructor options', () => {
         let result = '';
         emitter.on('test', () => void (result += '1'), 'foo');
         emitter.on('test', () => void (result += '2'));
+        emitter.emit('test');
+        assert.equal(result, '12');
+
+        result = '';
         emitter.on('test', () => void (result += '3'), 'foo');
         emitter.emit('test');
         assert.equal(result, '23');
@@ -150,6 +171,10 @@ describe('constructor options', () => {
         let result = '';
         emitter.on('test', () => void (result += '1'), 'foo');
         emitter.on('test', () => void (result += '2'));
+        emitter.emit('test');
+        assert.equal(result, '12');
+
+        result = '';
         emitter.on('test', () => void (result += '3'), 'foo');
         emitter.emit('test');
         assert.equal(result, '32');
@@ -162,6 +187,7 @@ describe('constructor options', () => {
         let result = 0;
         emitter.on('test', () => void (result = 1), 'foo');
         emitter.on('test', () => void (result = 2), 'foo');
+        emitter.once('test', () => void (result = 3), 'foo');
         emitter.emit('test');
         assert.equal(result, 1);
       });
@@ -291,7 +317,7 @@ describe('emitter.off()', () => {
       emitter.emit('b');
       emitter.emit('c');
 
-      assert.equal(1, 1);
+      assert.equal(emitter.listenerCount(), 0);
     });
   });
 
@@ -305,11 +331,34 @@ describe('emitter.off()', () => {
       emitter.off('fail');
       emitter.emit('fail');
 
-      assert.equal(1, 1);
+      assert.equal(emitter.listenerCount('fail'), 0);
+      assert.equal(emitter.listenerCount('pass'), 1);
     });
   });
 
   describe('emitter.off(eventName, listenerId)', () => {
+    it('cancels by returned id and bypasses the off override on automatic removal', () => {
+      const removed: (string | undefined)[] = [];
+      class CustomEmitter extends Emitter<Record<string, () => void>> {
+        override off(name?: string, id?: EventListenerId) {
+          removed.push(name);
+          super.off(name, id);
+        }
+      }
+
+      const emitter = new CustomEmitter({ dedupe: 'throw' });
+      const id = emitter.once('a', () => assert.fail('cancelled listener ran'));
+      let calls = 0;
+      emitter.once('b', () => ++calls, id);
+
+      emitter.off('a', id);
+      emitter.emit('a');
+      emitter.emit('b');
+      assert.deepEqual(removed, ['a']);
+      assert.equal(calls, 1);
+      assert.equal(emitter.listenerCount(), 0);
+    });
+
     it('should keep the only listener when the id does not match', () => {
       const emitter = new Emitter();
       emitter.on('test', () => {}, 1);
@@ -381,19 +430,21 @@ describe('emitter.emit()', () => {
   });
 
   describe('emitter.emit(eventName, ...args)', () => {
-    it(`should emit the target event once with arguments`, () => {
+    it('forwards all arguments to regular and one-off listeners', () => {
       const emitter = new Emitter();
       const args = [null, undefined, true, false, 1, 'foo', Symbol(), {}, [], new Set(), new Map()];
       let counter = 0;
 
-      emitter.on('test', (...receivedArgs) => {
+      const listener = (...receivedArgs: unknown[]) => {
         assert.deepEqual(receivedArgs, args);
         ++counter;
-      });
+      };
 
+      emitter.on('test', listener);
+      emitter.once('test', listener);
       emitter.emit('test', ...args);
 
-      assert.equal(counter, 1);
+      assert.equal(counter, 2);
     });
   });
 });
@@ -433,6 +484,32 @@ describe('emitter.listenerCount()', () => {
 });
 
 describe('changes during emission', () => {
+  it('includes a newly added listener in nested and later emissions only', () => {
+    const emitter = new Emitter<{ event: (value: string) => void }>();
+    const calls: string[] = [];
+    emitter.on('event', (value) => {
+      if (value === 'outer') {
+        emitter.on('event', (value) => calls.push(value));
+        emitter.emit('event', 'nested');
+      }
+    });
+
+    emitter.emit('event', 'outer');
+    emitter.emit('event', 'next');
+    assert.deepEqual(calls, ['nested', 'next']);
+  });
+
+  it('finishes the current emission when all listeners are cleared', () => {
+    const emitter = new Emitter();
+    let calls = 0;
+    emitter.on('event', () => emitter.off());
+    emitter.once('event', () => ++calls);
+
+    emitter.emit('event');
+    assert.equal(calls, 1);
+    assert.equal(emitter.listenerCount(), 0);
+  });
+
   for (const dedupe of ['add', 'update', 'ignore', 'throw'] as const) {
     it(`keeps the correct listener when replacing a pending once listener with ${dedupe}`, () => {
       const emitter = new Emitter({ dedupe });
@@ -487,15 +564,21 @@ describe('changes during emission', () => {
     assert.equal(count, 2);
   });
 
-  it('removes a one-off listener before calling it even if it throws', () => {
+  it('removes a throwing one-off listener and leaves later listeners pending', () => {
     const emitter = new Emitter();
     const error = new Error('test');
+    let calls = 0;
     emitter.once('event', () => {
-      assert.equal(emitter.listenerCount('event'), 0);
+      assert.equal(emitter.listenerCount('event'), 1);
       throw error;
     });
+    emitter.once('event', () => ++calls);
+
     assert.throws(() => emitter.emit('event'), error);
+    assert.equal(calls, 0);
     emitter.emit('event');
+    assert.equal(calls, 1);
+    assert.equal(emitter.listenerCount(), 0);
   });
 
   it('keeps a replacement registered when an earlier listener reuses an id and emits again', () => {
@@ -513,18 +596,12 @@ describe('changes during emission', () => {
     assert.deepEqual(calls, ['new nested', 'old outer', 'new next']);
   });
 
-  it('removes a one-off listener without calling off when an on override emits', () => {
-    let offCalls = 0;
+  it('removes a one-off listener when an on override emits during registration', () => {
     class CustomEmitter extends Emitter<{ event: () => void }> {
       override on(name: 'event', listener: () => void, id?: EventListenerId) {
         const key = super.on(name, listener, id);
         this.emit(name);
         return key;
-      }
-
-      override off(name?: 'event', id?: EventListenerId) {
-        ++offCalls;
-        super.off(name, id);
       }
     }
 
@@ -541,6 +618,5 @@ describe('changes during emission', () => {
     assert.equal(calls, 1);
     emitter.emit('event');
     assert.equal(calls, 1);
-    assert.equal(offCalls, 0);
   });
 });

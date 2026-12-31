@@ -41,10 +41,25 @@ const c = (_x: number, _y: string) => {};
 {
   const key = Symbol();
   const typed = new Emitter<{ [key]: (value: number) => void; 0: () => void }>();
-  typed.once(key, (value) => value.toFixed());
+  const id = typed.once(key, (value) => value.toFixed());
+  typed.off(key, id);
   typed.once(0, a);
   // @ts-expect-error The symbol event sends a number.
   typed.once(key, b);
+}
+
+// All methods must reject unknown event names on a typed emitter.
+{
+  // @ts-expect-error
+  emitter.on('missing', a);
+  // @ts-expect-error
+  emitter.once('missing', a);
+  // @ts-expect-error
+  emitter.off('missing');
+  // @ts-expect-error
+  emitter.emit('missing');
+  // @ts-expect-error
+  emitter.listenerCount('missing');
 }
 
 /*
@@ -52,6 +67,8 @@ const c = (_x: number, _y: string) => {};
  */
 {
   emitter.on('a', a, 1);
+  emitter.on('a', a, 1n);
+  emitter.once('a', a, null);
   emitter.on('a', a, 'a');
   emitter.on('a', a, Symbol());
   emitter.on('a', a, true);
@@ -60,11 +77,8 @@ const c = (_x: number, _y: string) => {};
   emitter.on('a', a, {});
   emitter.on('a', a, () => {});
 
-  // @ts-expect-error
-  emitter.emit('a', a, undefined);
-
-  // @ts-expect-error
-  emitter.emit('a', a, null);
+  // @ts-expect-error An id factory must return an id.
+  new Emitter({ getId: () => undefined });
 }
 
 /*
