@@ -288,6 +288,12 @@ const unsubscribe = subscribe((text) => console.log(text));
 unsubscribe();
 ```
 
+### Subclassing `Emitter`
+
+`once()` passes a wrapper to `this.on()` and checks its identity before removing it. If you override `on()`, call `super.on(eventName, listener, listenerId)` synchronously with the same arguments and return its id. Wrapping the listener again can leave it registered after it fires. If you need to wrap a callback, do it before passing it to `once()`.
+
+Register the listener before invoking it, and avoid reusing its id for the same event while registration is in progress. If you normalize event names or listener ids, do so consistently across all methods that use them, including `once()`.
+
 ### Scheduled callback with deduplication (coalescing)
 
 When scheduling work to happen later, you can use a stable listener id with `once()` to ensure only **one** callback is registered, regardless of how many times the function is called before the flush.

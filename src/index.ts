@@ -25,10 +25,6 @@ const defaultGetId = () => Symbol();
 type ListenerMap = Map<EventListenerId, EventListener>;
 type EventMap = Map<EventName, { m: ListenerMap; l: EventListener[] | null }>;
 
-// Only set during a synchronous call to an overridden on() from once().
-let captureOnce:
-  ((map: ListenerMap, id: EventListenerId, listener: EventListener) => void) | undefined;
-
 function removeListener(
   events: EventMap,
   eventName: EventName,
@@ -110,7 +106,6 @@ export class Emitter<T extends Events> {
 
     // Store listener to id map.
     idMap.set(listenerId, listener);
-    captureOnce?.(idMap, listenerId, listener);
 
     // Add to emit list if needed. We can safely add new listeners to the
     // end of emit list even if it is currently emitting, but we can't remove
@@ -140,26 +135,7 @@ export class Emitter<T extends Events> {
       listener(...args);
     };
 
-    if (this.on === baseOn) return this.on(eventName, wrapper as T[EventName], listenerId);
-
-    // An override can wrap the callback and emit before returning. Capture the
-    // stored function in super.on(), matching the event and id with Map semantics.
-    const previous = captureOnce;
-    captureOnce = (map, id, stored) => {
-      if (
-        map === this._events.get(eventName)?.m &&
-        (id === listenerId || Object.is(id, listenerId))
-      ) {
-        wrapper = stored;
-        captureOnce = undefined;
-      }
-    };
-    try {
-      return this.on(eventName, wrapper as T[EventName], listenerId);
-    } finally {
-      // Restore any enclosing registration even if the override throws.
-      captureOnce = previous;
-    }
+    return this.on(eventName, wrapper as T[EventName], listenerId);
   }
 
   off<EventName extends keyof T>(eventName?: EventName, listenerId?: EventListenerId): void {
@@ -209,4 +185,4 @@ export class Emitter<T extends Events> {
   }
 }
 
-const { on: baseOn, off: baseOff } = Emitter.prototype;
+const { off: baseOff } = Emitter.prototype;
