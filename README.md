@@ -294,6 +294,8 @@ unsubscribe();
 
 Register the listener before invoking it, and avoid reusing its id for the same event while registration is in progress. If you normalize event names or listener ids, do so consistently across all methods that use them, including `once()`.
 
+`once()` removes its listener internally. If you override `off()`, your override only runs when `off()` is called explicitly.
+
 ### Scheduled callback with deduplication (coalescing)
 
 When scheduling work to happen later, you can use a stable listener id with `once()` to ensure only **one** callback is registered, regardless of how many times the function is called before the flush.
@@ -527,7 +529,7 @@ emitter.emit('test');
 
 ### emitter.once()
 
-Add a one-off listener to an event. The registration is removed before the callback runs, so a nested emission cannot run it a second time. If an earlier listener reuses its id, the queued callback still runs once and leaves the replacement registered.
+Add a one-off listener to an event. `once()` removes the registration internally without calling `off()`. This happens before the callback runs, so a nested emission cannot run it a second time. If an earlier listener reuses its id, the queued callback still runs once and leaves the replacement registered.
 
 **Syntax**
 

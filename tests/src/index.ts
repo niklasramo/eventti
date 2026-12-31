@@ -513,8 +513,8 @@ describe('changes during emission', () => {
     assert.deepEqual(calls, ['new nested', 'old outer', 'new next']);
   });
 
-  it('removes a one-off listener when an on override emits after registration', () => {
-    let removals = 0;
+  it('removes a one-off listener without calling off when an on override emits', () => {
+    let offCalls = 0;
     class CustomEmitter extends Emitter<{ event: () => void }> {
       override on(name: 'event', listener: () => void, id?: EventListenerId) {
         const key = super.on(name, listener, id);
@@ -523,7 +523,7 @@ describe('changes during emission', () => {
       }
 
       override off(name?: 'event', id?: EventListenerId) {
-        ++removals;
+        ++offCalls;
         super.off(name, id);
       }
     }
@@ -541,6 +541,6 @@ describe('changes during emission', () => {
     assert.equal(calls, 1);
     emitter.emit('event');
     assert.equal(calls, 1);
-    assert.equal(removals, 1);
+    assert.equal(offCalls, 0);
   });
 });

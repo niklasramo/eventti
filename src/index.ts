@@ -127,11 +127,7 @@ export class Emitter<T extends Events> {
       if (!current) return;
       wrapper = undefined;
 
-      if (this.off === baseOff) {
-        removeListener(this._events, eventName, listenerId, current);
-      } else if (this._events.get(eventName)?.m.get(listenerId) === current) {
-        this.off(eventName, listenerId);
-      }
+      removeListener(this._events, eventName, listenerId, current);
       listener(...args);
     };
 
@@ -184,5 +180,3 @@ export class Emitter<T extends Events> {
     return this._events.get(eventName)?.m.size || 0;
   }
 }
-
-const { off: baseOff } = Emitter.prototype;
