@@ -294,7 +294,7 @@ unsubscribe();
 
 Register the listener before invoking it, and avoid reusing its id for the same event while registration is in progress. If you normalize event names or listener ids, do so consistently across all methods that use them, including `once()`.
 
-`once()` removes its listener internally. If you override `off()`, your override only runs when `off()` is called explicitly.
+Since 4.1.0, `once()` removes its listener internally without calling `this.off()`. If you override `off()`, your override only runs on explicit calls. If your override releases resources, handle that cleanup for one-off listeners separately.
 
 ### Scheduled callback with deduplication (coalescing)
 
