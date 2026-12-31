@@ -22,13 +22,36 @@ export type EmitterOptions = {
 
 const defaultGetId = () => Symbol();
 
+type ListenerMap = Map<EventListenerId, EventListener>;
+type EventMap = Map<EventName, { m: ListenerMap; l: EventListener[] | null }>;
+
+// Only set during a synchronous call to an overridden on() from once().
+let captureOnce:
+  ((map: ListenerMap, id: EventListenerId, listener: EventListener) => void) | undefined;
+
+function removeListener(
+  events: EventMap,
+  eventName: EventName,
+  listenerId: EventListenerId,
+  expected?: EventListener,
+) {
+  const eventData = events.get(eventName);
+  // An earlier listener may have removed or replaced a queued one-off listener.
+  if (!eventData || (expected && eventData.m.get(listenerId) !== expected)) return;
+
+  // Drop the whole event for its last listener. For once(), the check above
+  // already confirmed the id, so there's no need to look it up again.
+  if (eventData.m.size === 1) {
+    if (expected || eventData.m.has(listenerId)) events.delete(eventName);
+  } else if (eventData.m.delete(listenerId)) {
+    eventData.l = null;
+  }
+}
+
 export class Emitter<T extends Events> {
   dedupe: EmitterDedupe;
   getId: (listener: EventListener) => EventListenerId;
-  protected _events: Map<
-    EventName,
-    { m: Map<EventListenerId, EventListener>; l: EventListener[] | null }
-  >;
+  protected _events: EventMap;
 
   constructor(options: EmitterOptions = {}) {
     this.dedupe = options.dedupe || EmitterDedupe.ADD;
@@ -41,7 +64,7 @@ export class Emitter<T extends Events> {
     // [...idMap.values()] and be done with it, but then we'd be cloning the
     // listeners always which adds a noticeable performance hit. So what we
     // want to do instead is to cache the emit list and only invalidate it when
-    // listeners are removed.
+    // listeners are removed or replaced.
     const eventData = this._events.get(eventName);
     return eventData ? eventData.l || (eventData.l = [...eventData.m.values()]) : null;
   }
@@ -87,6 +110,7 @@ export class Emitter<T extends Events> {
 
     // Store listener to id map.
     idMap.set(listenerId, listener);
+    captureOnce?.(idMap, listenerId, listener);
 
     // Add to emit list if needed. We can safely add new listeners to the
     // end of emit list even if it is currently emitting, but we can't remove
@@ -104,22 +128,38 @@ export class Emitter<T extends Events> {
     if (listenerId === undefined) listenerId = this.getId(listener);
 
     let wrapper: EventListener | undefined = (...args) => {
-      if (!wrapper) return;
-
-      // An earlier listener may have reused this id.
-      const isCurrent = this._events.get(eventName)?.m.get(listenerId) === wrapper;
+      const current = wrapper;
+      if (!current) return;
       wrapper = undefined;
-      if (isCurrent) this.off(eventName, listenerId);
+
+      if (this.off === baseOff) {
+        removeListener(this._events, eventName, listenerId, current);
+      } else if (this._events.get(eventName)?.m.get(listenerId) === current) {
+        this.off(eventName, listenerId);
+      }
       listener(...args);
     };
 
-    const id = this.on(eventName, wrapper as T[EventName], listenerId);
+    if (this.on === baseOn) return this.on(eventName, wrapper as T[EventName], listenerId);
 
-    // A subclass can wrap the callback before passing it to super.on().
-    if (this.on !== Emitter.prototype.on) {
-      wrapper = this._events.get(eventName)?.m.get(listenerId);
+    // An override can wrap the callback and emit before returning. Capture the
+    // stored function in super.on(), matching the event and id with Map semantics.
+    const previous = captureOnce;
+    captureOnce = (map, id, stored) => {
+      if (
+        map === this._events.get(eventName)?.m &&
+        (id === listenerId || Object.is(id, listenerId))
+      ) {
+        wrapper = stored;
+        captureOnce = undefined;
+      }
+    };
+    try {
+      return this.on(eventName, wrapper as T[EventName], listenerId);
+    } finally {
+      // Restore any enclosing registration even if the override throws.
+      captureOnce = previous;
     }
-    return id;
   }
 
   off<EventName extends keyof T>(eventName?: EventName, listenerId?: EventListenerId): void {
@@ -137,17 +177,7 @@ export class Emitter<T extends Events> {
       return;
     }
 
-    // Get the event data.
-    const eventData = this._events.get(eventName);
-
-    if (!eventData) return;
-
-    // Drop the entire event when removing its only listener.
-    if (eventData.m.size === 1) {
-      if (eventData.m.has(listenerId)) this._events.delete(eventName);
-    } else if (eventData.m.delete(listenerId)) {
-      eventData.l = null;
-    }
+    removeListener(this._events, eventName, listenerId);
   }
 
   emit<EventName extends keyof T>(eventName: EventName, ...args: Parameters<T[EventName]>): void {
@@ -178,3 +208,5 @@ export class Emitter<T extends Events> {
     return this._events.get(eventName)?.m.size || 0;
   }
 }
+
+const { on: baseOn, off: baseOff } = Emitter.prototype;

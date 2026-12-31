@@ -37,6 +37,16 @@ const c = (_x: number, _y: string) => {};
   emitter.on('c', b);
 }
 
+// One-off listeners use the same event keys and payloads as regular listeners.
+{
+  const key = Symbol();
+  const typed = new Emitter<{ [key]: (value: number) => void; 0: () => void }>();
+  typed.once(key, (value) => value.toFixed());
+  typed.once(0, a);
+  // @ts-expect-error The symbol event sends a number.
+  typed.once(key, b);
+}
+
 /*
  * Check that listener id is inferred correctly
  */

@@ -517,4 +517,27 @@ describe('changes during emission', () => {
     assert.equal(emitter.listenerCount(), 0);
     assert.equal(removals, 1);
   });
+
+  it('removes a wrapped one-off listener even when on emits before returning', () => {
+    class CustomEmitter extends Emitter<{ event: () => void }> {
+      override on(name: 'event', listener: () => void, id?: EventListenerId) {
+        const key = super.on(name, () => listener(), id);
+        this.emit(name);
+        return key;
+      }
+    }
+
+    const emitter = new CustomEmitter();
+    let calls = 0;
+    emitter.once(
+      'event',
+      () => {
+        ++calls;
+        assert.equal(emitter.listenerCount('event'), 0);
+      },
+      NaN,
+    );
+    emitter.emit('event');
+    assert.equal(calls, 1);
+  });
 });
