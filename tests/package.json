@@ -18,16 +18,22 @@
   "devDependencies": {
     "@types/chai": "5.2.3",
     "@types/mocha": "10.0.10",
-    "chai": "6.2.1",
-    "dotenv": "17.2.3",
+    "chai": "6.3.0",
+    "dotenv": "18.0.10",
     "eventti": "file:..",
     "karma": "6.4.4",
     "karma-browserstack-launcher": "1.6.0",
     "karma-mocha": "2.0.1",
     "karma-mocha-reporter": "2.2.5",
-    "mocha": "11.7.5",
-    "prettier": "3.7.4",
-    "tsdown": "0.18.1",
-    "typescript": "5.9.3"
+    "mocha": "12.0.3",
+    "prettier": "3.10.3",
+    "tsdown": "0.23.13",
+    "typescript": "7.1.2"
+  },
+  "overrides": {
+    "mocha": {
+      "minimatch": "11.0.31",
+      "glob": "15.0.20"
+    }
   }
 }

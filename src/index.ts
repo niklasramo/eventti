@@ -20,20 +20,38 @@ export type EmitterOptions = {
   getId?: (listener: EventListener) => EventListenerId;
 };
 
-// This is purely a hack to save a few bytes on the bundle size.
-let UNDEFINED: undefined;
+const defaultGetId = () => Symbol();
+
+type ListenerMap = Map<EventListenerId, EventListener>;
+type EventMap = Map<EventName, { m: ListenerMap; l: EventListener[] | null }>;
+
+function removeListener(
+  events: EventMap,
+  eventName: EventName,
+  listenerId: EventListenerId,
+  expected?: EventListener,
+) {
+  const eventData = events.get(eventName);
+  // An earlier listener may have removed or replaced a queued one-off listener.
+  if (!eventData || (expected && eventData.m.get(listenerId) !== expected)) return;
+
+  // Drop the whole event for its last listener. For once(), the check above
+  // already confirmed the id, so there's no need to look it up again.
+  if (eventData.m.size === 1) {
+    if (expected || eventData.m.has(listenerId)) events.delete(eventName);
+  } else if (eventData.m.delete(listenerId)) {
+    eventData.l = null;
+  }
+}
 
 export class Emitter<T extends Events> {
   dedupe: EmitterDedupe;
   getId: (listener: EventListener) => EventListenerId;
-  protected _events: Map<
-    EventName,
-    { m: Map<EventListenerId, EventListener>; l: EventListener[] | null }
-  >;
+  protected _events: EventMap;
 
   constructor(options: EmitterOptions = {}) {
     this.dedupe = options.dedupe || EmitterDedupe.ADD;
-    this.getId = options.getId || (() => Symbol());
+    this.getId = options.getId || defaultGetId;
     this._events = new Map();
   }
 
@@ -42,7 +60,7 @@ export class Emitter<T extends Events> {
     // [...idMap.values()] and be done with it, but then we'd be cloning the
     // listeners always which adds a noticeable performance hit. So what we
     // want to do instead is to cache the emit list and only invalidate it when
-    // listeners are removed.
+    // listeners are removed or replaced.
     const eventData = this._events.get(eventName);
     return eventData ? eventData.l || (eventData.l = [...eventData.m.values()]) : null;
   }
@@ -52,6 +70,9 @@ export class Emitter<T extends Events> {
     listener: T[EventName],
     listenerId?: EventListenerId,
   ): EventListenerId {
+    // A custom id factory can change the registrations for this event.
+    if (listenerId === undefined) listenerId = this.getId(listener);
+
     // Get or create the event data.
     const events = this._events;
     let eventData = events.get(eventName);
@@ -62,9 +83,6 @@ export class Emitter<T extends Events> {
 
     // Get the id map.
     const idMap = eventData.m;
-
-    // Create listener id if not provided.
-    listenerId = listenerId === UNDEFINED ? this.getId(listener) : listenerId;
 
     // Handle duplicate ids.
     if (idMap.has(listenerId)) {
@@ -102,50 +120,36 @@ export class Emitter<T extends Events> {
     listener: T[EventName],
     listenerId?: EventListenerId,
   ): EventListenerId {
-    let isCalled = 0;
-    listenerId = listenerId === UNDEFINED ? this.getId(listener) : listenerId;
-    return this.on(
-      eventName,
-      ((...args) => {
-        if (!isCalled) {
-          isCalled = 1;
-          this.off(eventName, listenerId);
-          listener(...args);
-        }
-      }) as T[EventName],
-      listenerId,
-    );
+    if (listenerId === undefined) listenerId = this.getId(listener);
+
+    let wrapper: EventListener | undefined = (...args) => {
+      const current = wrapper;
+      if (!current) return;
+      wrapper = undefined;
+
+      removeListener(this._events, eventName, listenerId, current);
+      listener(...args);
+    };
+
+    return this.on(eventName, wrapper as T[EventName], listenerId);
   }
 
   off<EventName extends keyof T>(eventName?: EventName, listenerId?: EventListenerId): void {
     // If event name is not provided, let's remove all listeners from the
     // emitter.
-    if (eventName === UNDEFINED) {
+    if (eventName === undefined) {
       this._events.clear();
       return;
     }
 
     // If listener id is not provided, let's remove all listeners from the
     // event.
-    if (listenerId === UNDEFINED) {
+    if (listenerId === undefined) {
       this._events.delete(eventName);
       return;
     }
 
-    // Get the event data.
-    const eventData = this._events.get(eventName);
-
-    // Remove the listener from the event.
-    if (eventData?.m.delete(listenerId)) {
-      // Invalidate the emit list.
-      eventData.l = null;
-
-      // If the event doesn't have any listeners left we can remove it from
-      // the emitter (to prevent memory leaks).
-      if (!eventData.m.size) {
-        this._events.delete(eventName);
-      }
-    }
+    removeListener(this._events, eventName, listenerId);
   }
 
   emit<EventName extends keyof T>(eventName: EventName, ...args: Parameters<T[EventName]>): void {
@@ -153,7 +157,15 @@ export class Emitter<T extends Events> {
     if (listeners) {
       const len = listeners.length;
       let i = 0;
-      if (args.length) {
+      if (args.length === 1) {
+        for (; i < len; i++) {
+          listeners[i](args[0]);
+        }
+      } else if (args.length === 2) {
+        for (; i < len; i++) {
+          listeners[i](args[0], args[1]);
+        }
+      } else if (args.length) {
         for (; i < len; i++) {
           listeners[i](...args);
         }
@@ -166,7 +178,7 @@ export class Emitter<T extends Events> {
   }
 
   listenerCount<EventName extends keyof T>(eventName?: EventName): number {
-    if (eventName === UNDEFINED) {
+    if (eventName === undefined) {
       let count = 0;
       this._events.forEach((value) => {
         count += value.m.size;
