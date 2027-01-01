@@ -430,22 +430,25 @@ describe('emitter.emit()', () => {
   });
 
   describe('emitter.emit(eventName, ...args)', () => {
-    it('forwards all arguments to regular and one-off listeners', () => {
-      const emitter = new Emitter();
-      const args = [null, undefined, true, false, 1, 'foo', Symbol(), {}, [], new Set(), new Map()];
-      let counter = 0;
+    for (const args of [
+      [],
+      [Symbol()],
+      ['foo', 1],
+      [true, false, undefined],
+      [null, undefined, true, false, 1, 'foo', Symbol(), {}, [], new Set(), new Map()],
+    ]) {
+      it(`forwards all arguments to regular and one-off listeners (length ${args.length})`, () => {
+        const emitter = new Emitter();
+        const calls: unknown[][] = [];
+        const listener = (...received: unknown[]) => calls.push(received);
 
-      const listener = (...receivedArgs: unknown[]) => {
-        assert.deepEqual(receivedArgs, args);
-        ++counter;
-      };
+        emitter.on('test', listener);
+        emitter.once('test', listener);
+        emitter.emit('test', ...args);
 
-      emitter.on('test', listener);
-      emitter.once('test', listener);
-      emitter.emit('test', ...args);
-
-      assert.equal(counter, 2);
-    });
+        assert.deepEqual(calls, [args, args]);
+      });
+    }
   });
 });
 

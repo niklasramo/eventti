@@ -157,7 +157,15 @@ export class Emitter<T extends Events> {
     if (listeners) {
       const len = listeners.length;
       let i = 0;
-      if (args.length) {
+      if (args.length === 1) {
+        for (; i < len; i++) {
+          listeners[i](args[0]);
+        }
+      } else if (args.length === 2) {
+        for (; i < len; i++) {
+          listeners[i](args[0], args[1]);
+        }
+      } else if (args.length) {
         for (; i < len; i++) {
           listeners[i](...args);
         }
